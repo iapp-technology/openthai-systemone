@@ -1,6 +1,7 @@
 """FastAPI server exposing the TypeSafe-compatible endpoint:
 
     POST /v1/systemone  {"state": ..., "model": "...", "questions": {...}}  ->  {"model", "answers", "usage"}
+    GET  /v1/models     ->  {"models": [{"id": ..., "object": "model", "owned_by": ...}]}
 
 Run:  OPENTHAI_SYSTEMONE_MODEL=iapp/OpenThai-SystemOne uvicorn openthai_systemone.server:app --port 8000
 """
@@ -23,15 +24,26 @@ app.add_middleware(  # browser playgrounds call the endpoint directly; restrict 
 )
 
 
+def served_model_name() -> str:
+    return os.environ.get("OPENTHAI_SYSTEMONE_NAME", "openthai-systemone")
+
+
 @lru_cache(maxsize=1)
 def get_client() -> SystemOneClient:
     path = os.environ.get("OPENTHAI_SYSTEMONE_MODEL", "iapp/OpenThai-SystemOne")
-    return SystemOneClient(path, model_name=os.environ.get("OPENTHAI_SYSTEMONE_NAME", "openthai-systemone"))
+    return SystemOneClient(path, model_name=served_model_name())
 
 
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
+
+
+@app.get("/v1/models")
+def list_models():
+    # TypeSafe SDK clients call models.list() before /v1/systemone and expect {"models": [...]}.
+    # Answered from configuration alone, so it does not load the weights.
+    return {"models": [{"id": served_model_name(), "object": "model", "owned_by": "iapp"}]}
 
 
 @app.post("/v1/systemone", response_model=SystemOneResponse)
