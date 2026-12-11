@@ -11,6 +11,7 @@ The clip shows the game on the left and, on the right, the live state, the proba
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import subprocess
 import sys
@@ -23,6 +24,21 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from openthai_systemone import SystemOneClient, Choice, Noul  # noqa: E402
+
+
+class HttpClient:
+    """Minimal /v1/systemone client with the same .system_one(...).answers[...] shape as SystemOneClient (json mode)."""
+
+    def __init__(self, url):
+        self.url = url
+
+    def system_one(self, state, questions, images=None, permutations=1):
+        import types as _t
+        import urllib.request
+        body = {"state": state, "questions": {k: q.model_dump(exclude_none=True) for k, q in questions.items()}}
+        req = urllib.request.Request(self.url, data=json.dumps(body, ensure_ascii=False).encode(), headers={"content-type": "application/json"})
+        ans = json.loads(urllib.request.urlopen(req, timeout=60).read())["answers"]
+        return _t.SimpleNamespace(answers={k: _t.SimpleNamespace(**v) for k, v in ans.items()})
 
 import vizdoom as vzd  # noqa: E402
 
@@ -48,6 +64,7 @@ SCENARIOS = {  # scenario -> (goal sentence, situation sentence)
     "take_cover": ("MOVE_LEFT or MOVE_RIGHT to dodge fireballs, keep changing side", "Monsters throw fireballs at you from the far end; you cannot fight, only dodge sideways."),
 }
 THREAT_Q = "Is an enemy inside the crosshair (bearing within 6 degrees, in view) so that firing now would hit it?"
+THREAT_Q_PIXELS = "Is an enemy in the crosshair (would ATTACK hit)?"  # v1.0 training wording
 HUD = {
     "en": {"title": "OpenThai-SystemOne  ·  Doom", "sub": "0.8B decision model · no vision · no text generation · 1 pass per step",
            "state": "STATE (what the model reads)", "choice": "CHOICE · next action", "noul": "NOUL · enemy in crosshair?", "pyes": "P(yes)",
@@ -152,12 +169,23 @@ def main():
     ap.add_argument("--snapshot", default="", help="also write this PNG of one composed frame")
     ap.add_argument("--lang", default="en", choices=["en", "th"])
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mode", default="json", choices=["json", "pixels", "both"],
+                    help="json = symbolic text state (v0.x); pixels = current+previous 320x240 frame only (v1.0 vision); both = frame + text")
+    ap.add_argument("--permutations", type=int, default=1)
+    ap.add_argument("--api", default="", help="play through any /v1/systemone endpoint instead of loading --model (e.g. a competitor "
+                                              "wrapped by scripts/27_competitor_server.py); text state only (--mode json)")
+    ap.add_argument("--no-video", action="store_true", help="benchmark mode: no rendering, run --episodes full episodes and print kills per episode")
     args = ap.parse_args()
-    hud = HUD[args.lang]
+    hud = dict(HUD[args.lang])
+    if args.mode != "json":
+        hud["sub"] = {"en": "0.86B vision decision model · sees the frame · no text generation · 1 pass per step",
+                      "th": "โมเดลตัดสินใจ 0.86B มองเห็นภาพ · ไม่สร้างข้อความ · 1 forward pass ต่อก้าว"}[args.lang] + ("  [pixels only]" if args.mode == "pixels" else "  [pixels + state]")
+        hud["state"] = {"en": "STATE (frame + what the model reads)", "th": "STATE · ภาพ + สิ่งที่โมเดลอ่าน"}[args.lang]
     goal, situation = SCENARIOS.get(args.scenario, SCENARIOS["deadly_corridor"])
     instructions = situation + " " + POLICY.format(goal=goal) + " Pick the single best next action."
 
-    client = SystemOneClient(args.model)
+
+    client = HttpClient(args.api) if args.api else SystemOneClient(args.model)
     game = vzd.DoomGame()
     game.load_config(str(Path(vzd.scenarios_path) / f"{args.scenario}.cfg"))
     game.set_window_visible(False)
@@ -174,6 +202,11 @@ def main():
     btn_index = {b: i for i, b in enumerate(buttons)}
     actions = {n: (desc, b) for n, (desc, b) in ACTIONS.items() if b in btn_index}
     criteria = {n: d for n, (d, _) in actions.items()}
+    if args.mode != "json":
+        instructions = "Which action should be taken right now?"  # the v1.0 training wording (scripts/15_doom_records.py)
+        criteria = {"MOVE_FORWARD": "move forward", "TURN_LEFT": "turn left", "TURN_RIGHT": "turn right", "ATTACK": "fire the weapon",
+                    "MOVE_LEFT": "strafe left", "MOVE_RIGHT": "strafe right", "MOVE_BACKWARD": "move backward"}
+        criteria = {k: v for k, v in criteria.items() if k in actions}
 
     W, H, PW = 1280, 1080, 640  # game view 640x480 -> 1280x960 (2x, crisp) letterboxed in 1280x1080; panel 640 -> 1920x1080
     FD = Path(__file__).resolve().parent / "fonts"
@@ -182,9 +215,12 @@ def main():
     fonts = (ImageFont.truetype(bold, 34), ImageFont.truetype(bold, 22), ImageFont.truetype(reg, 19))
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     fps = 35 // args.tics * args.tics  # we emit one frame per tic -> 35 fps
-    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W+PW}x{H}", "-r", "35",
-                           "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", args.out], stdin=subprocess.PIPE)
-    total_frames = int(args.seconds * 35)
+    ff = None
+    if not args.no_video:
+        ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W+PW}x{H}", "-r", "35",
+                               "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", args.out], stdin=subprocess.PIPE)
+    total_frames = int(args.seconds * 35) if not args.no_video else 10**9
+    ep_kills = []
     frames = 0; step = 0; lat_hist = deque(maxlen=20); t_start = time.time()
     history = deque(maxlen=4)
     snapshot_done = False
@@ -192,7 +228,7 @@ def main():
         if frames >= total_frames:
             break
         game.new_episode()
-        last_pos = None; stuck = False
+        last_pos = None; stuck = False; prev_frame = None
         while not game.is_episode_finished() and frames < total_frames:
             state = game.get_state()
             player = next((o for o in state.objects if o.name == "DoomPlayer"), None)
@@ -200,8 +236,22 @@ def main():
             stuck = pos is not None and pos == last_pos and history and history[-1].startswith("MOVE")
             last_pos = pos
             text, enemies = describe_state(game, state, list(history), stuck)
+            images = None
+            if args.mode == "json":
+                st = {"game": "Doom", "scenario": args.scenario, "state": text}
+            else:
+                cur = Image.fromarray(state.screen_buffer).resize((320, 240), Image.BILINEAR)
+                images = ([{"id": "prev", "image": prev_frame, "role": "frame"}] if prev_frame is not None else []) + [{"id": "cur", "image": cur, "role": "frame"}]
+                hud_line = text.split("\n")[0]
+                last = text.split("\n")[-1]
+                if args.mode == "pixels":
+                    st = f"scenario: {situation}\n{hud_line}\n{last}\n" + ("frames: <image:prev> then <image:cur>" if prev_frame is not None else "frame: <image:cur>")
+                    text = st
+                else:
+                    st = f"scenario: {situation}\n{text}\nframe: <image:cur>"
+                prev_frame = cur
             t0 = time.perf_counter()
-            resp = client.system_one({"game": "Doom", "scenario": args.scenario, "state": text}, {"action": Choice(instructions=instructions, criteria=criteria), "threat": Noul(instructions=THREAT_Q)})
+            resp = client.system_one(st, {"action": Choice(instructions=instructions, criteria=criteria), "threat": Noul(instructions=THREAT_Q if args.mode == "json" else THREAT_Q_PIXELS)}, images=images, permutations=args.permutations)
             latency = (time.perf_counter() - t0) * 1000
             lat_hist.append(latency)
             a = resp.answers["action"]; chosen = a.choice; threat = resp.answers["threat"].noul
@@ -212,6 +262,12 @@ def main():
             vec = [0] * len(buttons); vec[btn_index[actions[chosen][1]]] = 1
             game.set_action(vec)
             hp = game.get_game_variable(vzd.GameVariable.HEALTH); kills = game.get_game_variable(vzd.GameVariable.KILLCOUNT)
+            if ff is None:  # benchmark: advance without rendering
+                for _ in range(args.tics):
+                    if game.is_episode_finished():
+                        break
+                    game.advance_action(1)
+                continue
             for _ in range(args.tics):
                 if game.is_episode_finished():
                     break
@@ -229,12 +285,23 @@ def main():
                 draw.text((24, 14), f"> {chosen}", font=fonts[1], fill=(86, 214, 120))
                 draw.text((24, 1034), f"ViZDoom · {args.scenario} · skill {args.skill}", font=fonts[2], fill=(150, 150, 165))
                 draw_panel(draw, fonts, hud, W, PW, H, text, probs, chosen, threat, latency, dps, step, hp, kills)
+                if images:
+                    thumb = images[-1]["image"]
+                    canvas.paste(thumb, (W + PW - 320 - 26, H - 240 - 70))
+                    draw.rectangle([W + PW - 320 - 27, H - 240 - 71, W + PW - 26, H - 70], outline=(120, 190, 255), width=2)
+                    draw.text((W + PW - 320 - 26, H - 240 - 96), {"en": "frame sent to the model (320x240)", "th": "ภาพที่ส่งให้โมเดล (320x240)"}[args.lang], font=fonts[2], fill=(120, 190, 255))
                 if args.snapshot and not snapshot_done and step == 12:
                     canvas.save(args.snapshot); snapshot_done = True
                 ff.stdin.write(canvas.tobytes()); frames += 1
+        ep_kills.append(game.get_game_variable(vzd.GameVariable.KILLCOUNT))
         print(f"episode {ep+1}: kills={game.get_game_variable(vzd.GameVariable.KILLCOUNT):.0f} health={game.get_game_variable(vzd.GameVariable.HEALTH):.0f} steps={step} frames={frames}", flush=True)
-    ff.stdin.close(); ff.wait(); game.close()
-    print(f"done: {frames} frames ({frames/35:.0f} s), {step} decisions, mean latency {sum(lat_hist)/max(1,len(lat_hist)):.1f} ms, wall {time.time()-t_start:.0f} s -> {args.out}")
+    if ff is not None:
+        ff.stdin.close(); ff.wait()
+    game.close()
+    if ff is not None:
+        print(f"done: {frames} frames ({frames/35:.0f} s), {step} decisions, mean latency {sum(lat_hist)/max(1,len(lat_hist)):.1f} ms, wall {time.time()-t_start:.0f} s -> {args.out}")
+    else:
+        print(f"benchmark {args.mode} {args.scenario} skill {args.skill}: {len(ep_kills)} episodes, mean kills {sum(ep_kills)/max(1,len(ep_kills)):.2f} (min {min(ep_kills):.0f} max {max(ep_kills):.0f}), {step} decisions, mean latency {sum(lat_hist)/max(1,len(lat_hist)):.1f} ms, wall {time.time()-t_start:.0f} s")
 
 
 if __name__ == "__main__":

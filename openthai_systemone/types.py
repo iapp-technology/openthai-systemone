@@ -71,7 +71,19 @@ class Score(BaseModel):
         return v
 
 
-Question = Union[Noul, Choice, Score]
+class Point(BaseModel):
+    """Vision variant: locate what `instructions` describes on image `image` -> normalised (x, y). Answer may abstain.
+
+    via: None / "head" = the PointHead (attention over the image's visual tokens); "bins" = a choice over coordinate
+    bins read by the slot head (the form llama.cpp's /v1/systemone can serve; needs a checkpoint trained for it)."""
+
+    type: Literal["point"] = "point"
+    instructions: str
+    image: Optional[str] = None  # id of one of the request's images; None = the first image
+    via: Optional[Literal["head", "bins"]] = None
+
+
+Question = Union[Noul, Choice, Score, Point]
 
 
 class NoulAnswer(BaseModel):
@@ -95,7 +107,45 @@ class ScoreAnswer(BaseModel):
     confidence: float
 
 
-Answer = Union[NoulAnswer, ChoiceAnswer, ScoreAnswer]
+class PointCandidate(BaseModel):
+    x: float
+    y: float
+    p: float
+    bbox: Optional[List[float]] = None  # normalised [x0, y0, x1, y1] of the token cluster
+
+
+class PointAnswer(BaseModel):
+    type: Literal["point"] = "point"
+    x: float
+    y: float
+    confidence: float  # probability mass of the winning cluster
+    candidates: List[PointCandidate] = []
+    abstain: Optional[float] = None  # p(target not on the image)
+    image: Optional[str] = None
+
+
+Answer = Union[NoulAnswer, ChoiceAnswer, ScoreAnswer, PointAnswer]
+
+
+class ImageInput(BaseModel):
+    """One image attached to the state (vision variant). Give exactly one of data / url / path."""
+
+    id: str = "img"
+    data: Optional[str] = None  # data URI or base64
+    url: Optional[str] = None
+    path: Optional[str] = None  # local file (SDK use only; the server refuses it)
+    role: Optional[str] = None  # screenshot | frame | photo | document | ...
+    detail: Literal["auto", "high"] = "auto"
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if sum(v is not None for v in (self.data, self.url, self.path)) != 1:
+            raise ValueError("image needs exactly one of data / url / path")
+        return self
+
+    @property
+    def source(self) -> str:
+        return self.data or self.url or self.path  # type: ignore[return-value]
 
 
 class Usage(BaseModel):
@@ -112,11 +162,31 @@ class SystemOneRequest(BaseModel):
     # bias, ~2x latency); None = automatic (on for choice questions with > 10 options); permutations overrides the count.
     order_invariant: Optional[bool] = None
     permutations: Optional[int] = Field(default=None, ge=1, le=32)
+    # vision variant: up to 4 images; text-only models reject requests that carry images or point questions.
+    images: Optional[List[ImageInput]] = None
+    # vision variant: re-point `point` answers on zoomed crops (True = {"steps": 1, "zoom": 0.5, "adaptive": true}); helps small
+    # targets on large desktop screens, ~1 extra forward pass per step and point question.
+    point_refine: Optional[Union[bool, Dict[str, Any]]] = None
 
     @model_validator(mode="after")
     def _non_empty(self):
         if not self.questions:
             raise ValueError("at least one question is required")
+        if self.images is not None:
+            if len(self.images) > 4:
+                raise ValueError("at most 4 images per request")
+            ids = [im.id for im in self.images]
+            if len(set(ids)) != len(ids):
+                raise ValueError("image ids must be unique")
+            for im in self.images:
+                if im.path is not None:
+                    raise ValueError("image 'path' is not accepted over the API; send data or url")
+        for qid, q in self.questions.items():
+            if isinstance(q, Point):
+                if not self.images:
+                    raise ValueError(f"point question {qid!r} needs at least one image")
+                if q.image is not None and q.image not in {im.id for im in self.images}:
+                    raise ValueError(f"point question {qid!r} references unknown image {q.image!r}")
         return self
 
 
@@ -128,7 +198,7 @@ class SystemOneResponse(BaseModel):
 
 def parse_question(obj: Union[Question, Dict[str, Any]]) -> Question:
     """Accept a dict (raw JSON) or an already-typed question."""
-    if isinstance(obj, (Noul, Choice, Score)):
+    if isinstance(obj, (Noul, Choice, Score, Point)):
         return obj
     t = obj.get("type")
     if t == "noul":
@@ -137,4 +207,6 @@ def parse_question(obj: Union[Question, Dict[str, Any]]) -> Question:
         return Choice(**obj)
     if t == "score":
         return Score(**obj)
+    if t == "point":
+        return Point(**obj)
     raise ValueError(f"unknown question type: {t!r}")

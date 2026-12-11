@@ -132,3 +132,53 @@ curl -s "$URL" -H "apikey: $IAPP_API_KEY" -H "content-type: application/json" -d
 | 403 | you are calling the origin directly; use `api.iapp.co.th` |
 | 422 | malformed request (e.g. `score` with fewer than 2 levels, `choice` with > 255 options) |
 | 429 | rate limit (gateway per-key; origin 20 req/s per source) |
+
+## Images and `point` (OpenThai-SystemOne-Vision only)
+
+Send up to 4 images (base64 data URI or URL) and ask `choice` / `score` / `noul` questions about them, or a `point`
+question that returns where something is on one image (normalised 0–1 coordinates). Text-only requests are unchanged.
+The hosted API serves the text-only model, so run this one yourself:
+
+```bash
+pip install "openthai-systemone[server,vision] @ git+https://github.com/iapp-technology/openthai-systemone"
+OPENTHAI_SYSTEMONE_MODEL=iapp/OpenThai-SystemOne-Vision uvicorn openthai_systemone.server:app --port 8000
+```
+
+```bash
+IMG=$(base64 -i screenshot.png | tr -d '\n')
+curl -s http://localhost:8000/v1/systemone -H "Content-Type: application/json" -d @- <<EOF
+{
+  "model": "openthai-systemone-vision",
+  "state": "เป้าหมาย: ค้นหาเที่ยวบิน BKK→CNX วันที่ 5 ต.ค.",
+  "images": [{"id": "screen", "data": "data:image/png;base64,$IMG", "role": "screenshot"}],
+  "questions": {
+    "where":  {"type": "point",  "instructions": "ปุ่มค้นหาเที่ยวบิน", "image": "screen"},
+    "op":     {"type": "choice", "instructions": "next operation", "criteria": {"CLICK": null, "TYPE_TEXT": null, "SCROLL_DOWN": null, "DONE": null}},
+    "loaded": {"type": "noul",   "instructions": "is the page fully loaded (no spinner, no blank area)?"}
+  }
+}
+EOF
+```
+
+Response:
+
+```json
+{"answers": {
+  "where":  {"type": "point", "x": 0.63, "y": 0.41, "confidence": 0.86, "abstain": 0.02,
+             "candidates": [{"x": 0.63, "y": 0.41, "p": 0.86, "bbox": [0.60, 0.39, 0.66, 0.43]}]},
+  "op":     {"type": "choice", "choice": "CLICK", "probabilities": {"CLICK": 0.91, "TYPE_TEXT": 0.05, "SCROLL_DOWN": 0.03, "DONE": 0.01}, "confidence": 0.84},
+  "loaded": {"type": "noul", "noul": 0.97}},
+ "usage": {"input_tokens": 1062, "output_tokens": 0, "permutations": 1}}
+```
+
+`abstain` is the probability that the target is not on the image (use it before clicking); `candidates` are the
+above-threshold attention clusters. A 1280×800 screenshot costs ~1,000 visual tokens (32 px per token); `"detail": "high"`
+on an image allows up to 1920×1200. Python:
+
+```python
+from openthai_systemone import SystemOneClient
+c = SystemOneClient("iapp/OpenThai-SystemOne-Vision")
+r = c.system_one("goal: open the login form", {"where": {"type": "point", "instructions": "ปุ่มเข้าสู่ระบบ", "image": "s"}},
+                 images=[{"id": "s", "path": "screen.png", "role": "screenshot"}])
+print(r.answers["where"].x, r.answers["where"].y, r.answers["where"].abstain)
+```

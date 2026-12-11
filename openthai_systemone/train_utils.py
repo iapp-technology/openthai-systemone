@@ -92,12 +92,14 @@ class Logger:
         print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in kw.items()), flush=True)
 
 
-def save_checkpoint(out: Path, model, tok, optimizer, step: int, extra: Optional[dict] = None):
+def save_checkpoint(out: Path, model, tok, optimizer, step: int, extra: Optional[dict] = None, image_processor=None):
     d = out / f"step-{step}"
     d.mkdir(parents=True, exist_ok=True)
     (model._orig_mod if hasattr(model, "_orig_mod") else model).save_pretrained(d, safe_serialization=True)
     if tok is not None:
         tok.save_pretrained(d)
+    if image_processor is not None:  # vision variant: the client needs preprocessor_config.json next to the weights
+        image_processor.save_pretrained(d)
     torch.save({"optimizer": optimizer.state_dict(), "step": step, **(extra or {})}, d / "trainer_state.pt")
     latest = out / "latest"
     if latest.is_symlink() or latest.exists():

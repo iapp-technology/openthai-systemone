@@ -41,18 +41,24 @@ class Record:
     labels: Dict[str, Union[str, int, bool]]
     split: str = "train"
     meta: Dict[str, Any] = field(default_factory=dict)
+    # vision variant: [{"id": "screen", "path": "thai_gui/<domain>/<hash>.jpg" (relative to data/img), "role": "screenshot"}]
+    # point labels: labels[qid] = {"bbox": [x0, y0, x1, y1]} normalised 0..1, or {"bbox": None} = not on the image
+    images: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> str:
-        return json.dumps(self.__dict__, ensure_ascii=False)
+        d = dict(self.__dict__)
+        if not d.get("images"):
+            d.pop("images", None)
+        return json.dumps(d, ensure_ascii=False)
 
     @staticmethod
     def from_json(line: str) -> "Record":
         d = json.loads(line)
-        known = {"id", "source", "lang", "state", "questions", "labels", "split", "meta"}
+        known = {"id", "source", "lang", "state", "questions", "labels", "split", "meta", "images"}
         meta = dict(d.get("meta", {}))
         meta.update({k: v for k, v in d.items() if k not in known})
         return Record(**{k: d[k] for k in ("id", "source", "lang", "state", "questions", "labels")},
-                      split=d.get("split", "train"), meta=meta)
+                      split=d.get("split", "train"), meta=meta, images=list(d.get("images") or []))
 
 
 def choice_q(instructions: str, options: Iterable[str], descs: Optional[Dict[str, Optional[str]]] = None) -> Dict[str, Any]:

@@ -115,7 +115,8 @@ def latency(client, n_options=255, repeats=20):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model", required=True, help="checkpoint dir, HF id, a .gguf file, or mlx:<dir> (see --gguf-head)")
+    ap.add_argument("--gguf-head", default="", help="folder with head.safetensors + tokenizer for a .gguf / mlx: model (default: its folder)")
     ap.add_argument("--data", default="data/decision")
     ap.add_argument("--sources", default="")
     ap.add_argument("--limit", type=int, default=0)
@@ -123,7 +124,14 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--permutations", type=int, default=1, help="option orders averaged per choice question (1 = single order)")
     args = ap.parse_args()
-    client = SystemOneClient(args.model)
+    if args.model.startswith("mlx:"):  # Apple MLX tower + full-precision decision head (openthai_systemone/mlx_client.py)
+        from openthai_systemone.mlx_client import MLXSystemOneClient
+        client = MLXSystemOneClient(args.model[4:], head_dir=args.gguf_head or None)
+    elif args.model.endswith(".gguf"):  # llama.cpp tower + full-precision decision head (openthai_systemone/gguf.py)
+        from openthai_systemone.gguf import GGUFSystemOneClient
+        client = GGUFSystemOneClient(args.model, head_dir=args.gguf_head or None)
+    else:
+        client = SystemOneClient(args.model)
     files = sorted(glob.glob(str(Path(args.data) / "*.eval.jsonl")))
     want = set(s for s in args.sources.split(",") if s)
     results = {}

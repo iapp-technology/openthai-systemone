@@ -24,6 +24,7 @@ Model = "https://huggingface.co/iapp/OpenThai-SystemOne"
 
 [project.optional-dependencies]
 server = ["fastapi", "uvicorn"]
+vision = ["pillow"]
 train = ["datasets", "accelerate", "pyyaml", "tqdm", "openai"]
 dev = ["pytest"]
 

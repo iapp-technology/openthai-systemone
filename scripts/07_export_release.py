@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--eval-heldout", default="", help="runs/eval_heldout.json")
     ap.add_argument("--push", default="", help="repo id, e.g. iapp/OpenThai-SystemOne")
     ap.add_argument("--private", action="store_true")
+    ap.add_argument("--card", default="", help="markdown file to use as README.md instead of the rendered text-model card (vision releases)")
     args = ap.parse_args()
 
     src, out = Path(args.ckpt).resolve(), Path(args.out)
@@ -92,12 +93,12 @@ def main():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     for f in src.iterdir():
-        if f.name in ("trainer_state.pt",):
+        if f.name in ("trainer_state.pt", "lm_head.pt"):
             continue
         shutil.copy2(f, out / f.name)
 
     # ship remote code so AutoModel works without the pip package
-    for name in ("configuration.py", "modeling.py", "formatting.py", "types.py"):
+    for name in ("configuration.py", "modeling.py", "formatting.py", "types.py", "images.py"):
         shutil.copy2(PKG / name, out / f"{name}")
     cfg = json.loads((out / "config.json").read_text())
     # checkpoints trained before the 2026-09-20 rename carry the old model_type / architecture name
@@ -108,11 +109,16 @@ def main():
         "AutoModel": "modeling.OpenThaiSystemOneForDecision",
     }
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
+    if cfg.get("vision_config"):
+        assert (out / "preprocessor_config.json").exists(), "vision checkpoint needs preprocessor_config.json (image processor)"
     # relative imports (from .formatting import ...) are resolved by transformers' dynamic module loader
 
     evp = json.loads(Path(args.eval_public).read_text()) if args.eval_public else None
     evh = json.loads(Path(args.eval_heldout).read_text()) if args.eval_heldout else None
-    (out / "README.md").write_text(render_card(evp, evh))
+    if args.card:
+        shutil.copy2(args.card, out / "README.md")
+    else:
+        (out / "README.md").write_text(render_card(evp, evh))
     assets = Path(__file__).resolve().parents[1] / "docs" / "assets"
     if assets.is_dir():
         shutil.copytree(assets, out / "assets", dirs_exist_ok=True)

@@ -6,6 +6,14 @@
 Reads data/decision/*.train.jsonl + data/synth/*.jsonl, samples sources by weight, applies augmentation
 (option shuffling, question shuffling, 3% abstain, state as JSON with random indent), packs by length,
 and trains OpenThaiSystemOneForDecision with masked 256-slot cross-entropy.
+
+Vision variant (v1.0): records may carry `images` (paths relative to data/img) and `point` questions; image
+processing + tokenisation run in DataLoader workers; the point head is trained with the soft patch-mask loss.
+
+Click through coordinate bins (`extra:` keys, all default off): `point_bins_rate` = probability that a record's point
+questions are also asked as `Point(via="bins")` in the same sequence; `point_bins_single_rate` = probability that a record
+with point questions becomes ONE such question alone in its sequence (the layout a runtime without the PointHead, e.g.
+llama.cpp's /v1/systemone, evaluates); `point_bins_loss_weight` (1.0). The PointHead keeps training on the other records.
 """
 from __future__ import annotations
 
@@ -25,7 +33,8 @@ from transformers import AutoTokenizer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from openthai_systemone.data.records import Record, read_jsonl  # noqa: E402
-from openthai_systemone.formatting import Formatter, collate  # noqa: E402
+from openthai_systemone.formatting import Formatter, bins_hits, collate  # noqa: E402
+from openthai_systemone.images import DEFAULT_MAX_PIXELS  # noqa: E402
 from openthai_systemone.modeling import OpenThaiSystemOneForDecision, QTYPE_INDEX  # noqa: E402
 from openthai_systemone.train_utils import (  # noqa: E402
     Logger, TrainConfig, device_and_dtype, lr_at, make_optimizer, save_checkpoint, set_seed,
@@ -71,16 +80,71 @@ class RecordSampler:
         return r
 
 
-def encode_record(fmt: Formatter, r: Record, rng: random.Random, abstain_rate: float):
+IMG_ROOT = Path(__file__).resolve().parents[1] / "data/img"
+
+
+def with_point_bins(qs, labels, rng: random.Random, bins_rate: float, bins_single_rate: float):
+    """Coordinate-bin variants of a record's point questions (see the module docstring). Draws from rng only when a rate
+    is set, so runs without them encode exactly as before."""
+    points = [k for k, q in qs.items() if q.type == "point" and q.via != "bins"]
+    if not points or not (bins_rate > 0 or bins_single_rate > 0):
+        return qs, labels
+    u = rng.random()
+    if u < bins_single_rate:
+        k = rng.choice(points)
+        return {k: qs[k].model_copy(update={"via": "bins"})}, ({k: labels[k]} if k in labels else {})
+    if u < bins_single_rate + bins_rate:
+        qs, labels = dict(qs), dict(labels)
+        for k in points:
+            qs[f"{k}__bins"] = qs[k].model_copy(update={"via": "bins"})
+            if k in labels:
+                labels[f"{k}__bins"] = labels[k]
+    return qs, labels
+
+
+def encode_record(fmt: Formatter, r: Record, rng: random.Random, abstain_rate: float, max_pixels: int = DEFAULT_MAX_PIXELS,
+                  bins_rate: float = 0.0, bins_single_rate: float = 0.0):
     qs = {k: parse_question(v) for k, v in r.questions.items()}
+    labels = r.labels
+    if r.images:
+        qs, labels = with_point_bins(qs, labels, rng, bins_rate, bins_single_rate)
     drop = []
     for k, q in qs.items():
         if q.type == "choice" and len(q.criteria) >= 3 and rng.random() < abstain_rate:
             drop.append(k)
     indent = rng.choice([None, None, 1, 2])
-    enc = fmt.encode(r.state, qs, labels=r.labels, shuffle_options=True, shuffle_questions=True,
-                     drop_label_for=drop, rng=rng, state_indent=indent)
+    images = None
+    if r.images:
+        images = [{"id": im["id"], "image": str(IMG_ROOT / im["path"]), "role": im.get("role")} for im in r.images]
+        # resolution augmentation: the model must read screens at several scales
+        fmt.max_pixels = int(max_pixels * (rng.uniform(0.4, 1.0) if rng.random() < 0.5 else 1.0))
+    enc = fmt.encode(r.state, qs, labels=labels, shuffle_options=True, shuffle_questions=True,
+                     drop_label_for=drop, rng=rng, state_indent=indent, images=images)
     return enc
+
+
+class EncodeDataset(torch.utils.data.Dataset):
+    """Pre-sampled record sequence -> Encoded, so image decoding/processing runs in DataLoader workers."""
+
+    def __init__(self, records: List[Record], fmt: Formatter, seed: int, abstain_rate: float, max_pixels: int,
+                 bins_rate: float = 0.0, bins_single_rate: float = 0.0):
+        self.records, self.fmt, self.seed, self.abstain_rate, self.max_pixels = records, fmt, seed, abstain_rate, max_pixels
+        self.bins = (bins_rate, bins_single_rate)
+
+    def __len__(self):
+        return len(self.records)
+
+    def __getitem__(self, i):
+        rng = random.Random(self.seed * 1000003 + i)
+        try:
+            return encode_record(self.fmt, self.records[i], rng, self.abstain_rate, self.max_pixels, *self.bins)
+        except Exception as e:  # a broken image must not kill a 12h run; fall back to a text-only neighbour
+            print(f"[encode] record {self.records[i].id} failed: {type(e).__name__}: {e}", flush=True)
+            for j in range(i + 1, i + 50):
+                r = self.records[j % len(self.records)]
+                if not r.images:
+                    return encode_record(self.fmt, r, rng, self.abstain_rate, self.max_pixels)
+            raise
 
 
 def main():
@@ -114,8 +178,23 @@ def main():
     if ex.get("freeze_backbone"):
         for p in model.model.parameters():
             p.requires_grad_(False)
+        if getattr(model, "visual", None) is not None:
+            for p in model.visual.parameters():
+                p.requires_grad_(False)
+    if ex.get("temperatures_only"):  # pure temperature scaling: top answers cannot change
+        for n, p in model.named_parameters():
+            p.requires_grad_(n == "log_temperature")
+    if ex.get("freeze_point_head") and model.point_head is not None:  # calibration: only the point temperature moves
+        for n, p in model.point_head.named_parameters():
+            p.requires_grad_(n == "log_temperature")
     model.train()
-    fmt = Formatter(tok, max_total_tokens=cfg.seq_len, max_state_tokens=min(cfg.seq_len // 2, 32768))
+    image_processor = None
+    if model.config.is_vision:
+        from transformers import AutoImageProcessor
+
+        image_processor = AutoImageProcessor.from_pretrained(cfg.resume or args.init or cfg.model_path)
+    max_pixels = int(ex.get("max_pixels", DEFAULT_MAX_PIXELS))
+    fmt = Formatter(tok, max_total_tokens=cfg.seq_len, max_state_tokens=min(cfg.seq_len // 2, 32768), image_processor=image_processor, max_pixels=max_pixels)
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
 
     by_src = load_records(cfg.data["train_globs"], cfg.data.get("weights", {}), args.limit_per_source)
@@ -138,40 +217,63 @@ def main():
     label_smoothing = float(ex.get("label_smoothing", 0.03))
     brier_weight = float(ex.get("brier_weight", 0.0))
     apply_temperature = bool(ex.get("train_temperature", False))
+    point_loss_weight = float(ex.get("point_loss_weight", 1.0))
+    bins_rate, bins_single_rate = float(ex.get("point_bins_rate", 0.0)), float(ex.get("point_bins_single_rate", 0.0))
+    bins_loss_weight = float(ex.get("point_bins_loss_weight", 1.0))
+
+    # pre-sample the record sequence for the remaining steps; workers encode (images + tokens) ahead of the GPU
+    n_needed = (total_steps - step) * examples_per_step
+    seq = [sampler.next() for _ in range(n_needed)]
+    ds = EncodeDataset(seq, fmt, cfg.seed + 1 + step, abstain_rate, max_pixels, bins_rate, bins_single_rate)
+    dl = torch.utils.data.DataLoader(ds, batch_size=cfg.micro_batch, shuffle=False, num_workers=int(ex.get("num_workers", 8)),
+                                     collate_fn=lambda encs: (encs, collate(encs, pad_id)), pin_memory=True, persistent_workers=True, prefetch_factor=4)
+    it = iter(dl)
 
     t0 = time.time()
+    t_start_step = step
     while step < total_steps:
         for g in opt.param_groups:
             g["lr"] = lr_at(step, total_steps, cfg)
-        loss_acc, n_q, n_correct = 0.0, 0, 0
+        loss_acc, n_q, n_correct, p_loss_acc, n_p, n_p_hit = 0.0, 0, 0, 0.0, 0, 0
+        b_loss_acc, n_b, n_b_hit = 0.0, 0, 0
         for _ in range(cfg.grad_accum):
-            encs = [encode_record(fmt, sampler.next(), rng, abstain_rate) for _ in range(cfg.micro_batch)]
-            batch = collate(encs, pad_id)
-            qtypes = torch.full_like(batch["option_counts"], -1)
-            for b, e in enumerate(encs):
-                for qi, spec in enumerate(e.specs):
-                    qtypes[b, qi] = QTYPE_INDEX[spec.qtype]
-            batch = {k: v.to(device) for k, v in batch.items()}
+            encs, batch = next(it)
+            batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
             with torch.autocast(device_type=device.type, dtype=dtype, enabled=dtype != torch.float32):
-                o = model(**batch, qtypes=qtypes.to(device), label_smoothing=label_smoothing,
-                          brier_weight=brier_weight, apply_temperature=apply_temperature)
+                o = model(**batch, label_smoothing=label_smoothing, brier_weight=brier_weight,
+                          apply_temperature=apply_temperature, point_loss_weight=point_loss_weight,
+                          point_bins_loss_weight=bins_loss_weight)
             (o.loss / cfg.grad_accum).backward()
-            loss_acc += float(o.loss) / cfg.grad_accum
+            loss_acc += float(o.loss.detach()) / cfg.grad_accum
             lab = batch["labels"]
             keep = lab != -100
             n_q += int(keep.sum())
             n_correct += int((o.logits.argmax(-1)[keep] == lab[keep]).sum())
+            if o.point_loss is not None:
+                p_loss_acc += float(o.point_loss.detach()) / cfg.grad_accum
+                ht = batch["point_has_target"]
+                n_p += int(ht.sum())
+                # hit = argmax token lies inside the target support (or null chosen when the target is null)
+                n_p_hit += int(((batch["point_targets"].gather(-1, o.point_logits.argmax(-1, keepdim=True)).squeeze(-1) > 0) & ht).sum())
+            if o.bins_loss is not None:
+                b_loss_acc += float(o.bins_loss.detach()) / cfg.grad_accum
+                hits, n = bins_hits(o.logits.detach(), batch["bins_targets"], batch["bins_has_target"])
+                n_b_hit += hits
+                n_b += n
         gn = torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], cfg.grad_clip)
         opt.step()
         opt.zero_grad(set_to_none=True)
         step += 1
         if step % cfg.log_every == 0:
             el = time.time() - t0
-            log.log(step=step, loss=loss_acc, acc=n_correct / max(1, n_q), lr=opt.param_groups[0]["lr"], grad_norm=float(gn),
-                    ex_per_s=step * examples_per_step / el, eta_h=(total_steps - step) * el / step / 3600,
-                    temps=[round(float(t), 3) for t in model.log_temperature.exp()])
+            done_steps = step - t_start_step
+            log.log(step=step, loss=loss_acc, acc=n_correct / max(1, n_q), point_loss=p_loss_acc, point_hit=(n_p_hit / n_p if n_p else None),
+                    bins_loss=(b_loss_acc if n_b else None), bins_hit=(n_b_hit / n_b if n_b else None),
+                    lr=opt.param_groups[0]["lr"], grad_norm=float(gn),
+                    ex_per_s=done_steps * examples_per_step / el, eta_h=(total_steps - step) * el / done_steps / 3600,
+                    temps=[round(float(t), 3) for t in model.log_temperature.detach().exp()])
         if step % cfg.save_every == 0 or step == total_steps:
-            save_checkpoint(out, model, tok, opt, step)
+            save_checkpoint(out, model, tok, opt, step, image_processor=image_processor)
     log.log(event="done", steps=step)
 
 

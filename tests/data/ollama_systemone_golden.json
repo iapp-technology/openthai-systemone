@@ -1,0 +1,309 @@
+[
+ {
+  "note": "thai ticket html",
+  "ensure_ascii": false,
+  "state": "ลูกค้า: กดชำระเงินแล้วขึ้น error 500 <b>ด่วน</b> & ช่วยด้วย",
+  "questions": {
+   "category": {
+    "type": "choice",
+    "instructions": "ticket นี้เป็นเรื่องอะไร",
+    "criteria": {
+     "bug": "ระบบผิดพลาด",
+     "billing": "การเงิน",
+     "how_to": null
+    }
+   },
+   "urgent": {
+    "type": "noul",
+    "instructions": "ด่วนไหม"
+   },
+   "anger": {
+    "type": "score",
+    "instructions": "ระดับความโกรธ",
+    "criteria": [
+     "สงบ",
+     "หงุดหงิด",
+     "โกรธมาก"
+    ]
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"ลูกค้า: กดชำระเงินแล้วขึ้น error 500 \\u003cb\\u003eด่วน\\u003c/b\\u003e \\u0026 ช่วยด้วย\",\"schema\":[{\"name\":\"category\",\"description\":\"ticket นี้เป็นเรื่องอะไร\",\"choices\":[{\"code\":\"A\",\"value\":\"bug\",\"description\":\"ระบบผิดพลาด\"},{\"code\":\"B\",\"value\":\"billing\",\"description\":\"การเงิน\"},{\"code\":\"C\",\"value\":\"how_to\",\"description\":\"how_to\"}]},{\"name\":\"urgent\",\"description\":\"ด่วนไหม\",\"choices\":[{\"code\":\"A\",\"value\":false,\"description\":\"No\"},{\"code\":\"B\",\"value\":true,\"description\":\"Yes\"}]},{\"name\":\"anger\",\"description\":\"ระดับความโกรธ\",\"choices\":[{\"code\":\"A\",\"value\":\"0\",\"description\":\"สงบ\"},{\"code\":\"B\",\"value\":\"1\",\"description\":\"หงุดหงิด\"},{\"code\":\"C\",\"value\":\"2\",\"description\":\"โกรธมาก\"}]}]}\n\nRequested field: \"category\"",
+    "{\"context\":\"ลูกค้า: กดชำระเงินแล้วขึ้น error 500 \\u003cb\\u003eด่วน\\u003c/b\\u003e \\u0026 ช่วยด้วย\",\"schema\":[{\"name\":\"category\",\"description\":\"ticket นี้เป็นเรื่องอะไร\",\"choices\":[{\"code\":\"A\",\"value\":\"bug\",\"description\":\"ระบบผิดพลาด\"},{\"code\":\"B\",\"value\":\"billing\",\"description\":\"การเงิน\"},{\"code\":\"C\",\"value\":\"how_to\",\"description\":\"how_to\"}]},{\"name\":\"urgent\",\"description\":\"ด่วนไหม\",\"choices\":[{\"code\":\"A\",\"value\":false,\"description\":\"No\"},{\"code\":\"B\",\"value\":true,\"description\":\"Yes\"}]},{\"name\":\"anger\",\"description\":\"ระดับความโกรธ\",\"choices\":[{\"code\":\"A\",\"value\":\"0\",\"description\":\"สงบ\"},{\"code\":\"B\",\"value\":\"1\",\"description\":\"หงุดหงิด\"},{\"code\":\"C\",\"value\":\"2\",\"description\":\"โกรธมาก\"}]}]}\n\nRequested field: \"urgent\"",
+    "{\"context\":\"ลูกค้า: กดชำระเงินแล้วขึ้น error 500 \\u003cb\\u003eด่วน\\u003c/b\\u003e \\u0026 ช่วยด้วย\",\"schema\":[{\"name\":\"category\",\"description\":\"ticket นี้เป็นเรื่องอะไร\",\"choices\":[{\"code\":\"A\",\"value\":\"bug\",\"description\":\"ระบบผิดพลาด\"},{\"code\":\"B\",\"value\":\"billing\",\"description\":\"การเงิน\"},{\"code\":\"C\",\"value\":\"how_to\",\"description\":\"how_to\"}]},{\"name\":\"urgent\",\"description\":\"ด่วนไหม\",\"choices\":[{\"code\":\"A\",\"value\":false,\"description\":\"No\"},{\"code\":\"B\",\"value\":true,\"description\":\"Yes\"}]},{\"name\":\"anger\",\"description\":\"ระดับความโกรธ\",\"choices\":[{\"code\":\"A\",\"value\":\"0\",\"description\":\"สงบ\"},{\"code\":\"B\",\"value\":\"1\",\"description\":\"หงุดหงิด\"},{\"code\":\"C\",\"value\":\"2\",\"description\":\"โกรธมาก\"}]}]}\n\nRequested field: \"anger\""
+   ]
+  }
+ },
+ {
+  "note": "dict state utf8",
+  "ensure_ascii": false,
+  "state": {
+   "screen": "checkout",
+   "fields": [
+    {
+     "id": 1,
+     "label": "อีเมล",
+     "value": ""
+    }
+   ],
+   "price": 12.5,
+   "ok": true,
+   "n": null
+  },
+  "questions": {
+   "op": {
+    "type": "choice",
+    "instructions": "next action",
+    "criteria": {
+     "CLICK": null,
+     "TYPE": "type text",
+     "SELECT": null
+    }
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"{\\\"screen\\\":\\\"checkout\\\",\\\"fields\\\":[{\\\"id\\\":1,\\\"label\\\":\\\"อีเมล\\\",\\\"value\\\":\\\"\\\"}],\\\"price\\\":12.5,\\\"ok\\\":true,\\\"n\\\":null}\",\"schema\":[{\"name\":\"op\",\"description\":\"next action\",\"choices\":[{\"code\":\"A\",\"value\":\"CLICK\",\"description\":\"CLICK\"},{\"code\":\"B\",\"value\":\"TYPE\",\"description\":\"type text\"},{\"code\":\"C\",\"value\":\"SELECT\",\"description\":\"SELECT\"}]}]}\n\nRequested field: \"op\""
+   ]
+  }
+ },
+ {
+  "note": "dict state ascii-escaped + dict instructions",
+  "ensure_ascii": true,
+  "state": {
+   "screen": "checkout",
+   "fields": [
+    {
+     "id": 1,
+     "label": "อีเมล 😀",
+     "value": "a<b>&c"
+    }
+   ],
+   "price": 1e-05
+  },
+  "questions": {
+   "op": {
+    "type": "choice",
+    "instructions": {
+     "task": "กรอกอีเมล",
+     "lang": "th"
+    },
+    "criteria": {
+     "CLICK": null,
+     "TYPE": null
+    }
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"{\\\"screen\\\":\\\"checkout\\\",\\\"fields\\\":[{\\\"id\\\":1,\\\"label\\\":\\\"\\\\u0e2d\\\\u0e35\\\\u0e40\\\\u0e21\\\\u0e25 \\\\ud83d\\\\ude00\\\",\\\"value\\\":\\\"a\\u003cb\\u003e\\u0026c\\\"}],\\\"price\\\":1e-05}\",\"schema\":[{\"name\":\"op\",\"description\":\"{\\\"task\\\":\\\"\\\\u0e01\\\\u0e23\\\\u0e2d\\\\u0e01\\\\u0e2d\\\\u0e35\\\\u0e40\\\\u0e21\\\\u0e25\\\",\\\"lang\\\":\\\"th\\\"}\",\"choices\":[{\"code\":\"A\",\"value\":\"CLICK\",\"description\":\"CLICK\"},{\"code\":\"B\",\"value\":\"TYPE\",\"description\":\"TYPE\"}]}]}\n\nRequested field: \"op\""
+   ]
+  }
+ },
+ {
+  "note": "list state control chars, odd field name",
+  "ensure_ascii": false,
+  "state": [
+   "line one two",
+   "tab\there",
+   "ctl\u0001\u001f",
+   "quote \" back \\ slash",
+   "del"
+  ],
+  "questions": {
+   "q\"name<x>": {
+    "type": "noul",
+    "instructions": "has control chars?",
+    "criteria": {
+     "true": "yes <really>",
+     "false": "no & never"
+    }
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"[\\\"line one\\u2028two\\\",\\\"tab\\\\there\\\",\\\"ctl\\\\u0001\\\\u001f\\\",\\\"quote \\\\\\\" back \\\\\\\\ slash\\\",\\\"del\\\"]\",\"schema\":[{\"name\":\"q\\\"name\\u003cx\\u003e\",\"description\":\"has control chars?\",\"choices\":[{\"code\":\"A\",\"value\":false,\"description\":\"no \\u0026 never\"},{\"code\":\"B\",\"value\":true,\"description\":\"yes \\u003creally\\u003e\"}]}]}\n\nRequested field: \"q\\\"name\\u003cx\\u003e\""
+   ]
+  }
+ },
+ {
+  "note": "padding + partial noul",
+  "ensure_ascii": false,
+  "state": "  padded state with spaces  \n",
+  "questions": {
+   "s": {
+    "type": "score",
+    "instructions": "  rate  ",
+    "criteria": [
+     "0",
+     "1",
+     "2",
+     "3",
+     "4"
+    ]
+   },
+   "n": {
+    "type": "noul",
+    "instructions": "x",
+    "criteria": {
+     "false": "neg only"
+    }
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"  padded state with spaces  \\n\",\"schema\":[{\"name\":\"s\",\"description\":\"  rate  \",\"choices\":[{\"code\":\"A\",\"value\":\"0\",\"description\":\"0\"},{\"code\":\"B\",\"value\":\"1\",\"description\":\"1\"},{\"code\":\"C\",\"value\":\"2\",\"description\":\"2\"},{\"code\":\"D\",\"value\":\"3\",\"description\":\"3\"},{\"code\":\"E\",\"value\":\"4\",\"description\":\"4\"}]},{\"name\":\"n\",\"description\":\"x\",\"choices\":[{\"code\":\"A\",\"value\":false,\"description\":\"neg only\"},{\"code\":\"B\",\"value\":true,\"description\":\"Yes\"}]}]}\n\nRequested field: \"s\"",
+    "{\"context\":\"  padded state with spaces  \\n\",\"schema\":[{\"name\":\"s\",\"description\":\"  rate  \",\"choices\":[{\"code\":\"A\",\"value\":\"0\",\"description\":\"0\"},{\"code\":\"B\",\"value\":\"1\",\"description\":\"1\"},{\"code\":\"C\",\"value\":\"2\",\"description\":\"2\"},{\"code\":\"D\",\"value\":\"3\",\"description\":\"3\"},{\"code\":\"E\",\"value\":\"4\",\"description\":\"4\"}]},{\"name\":\"n\",\"description\":\"x\",\"choices\":[{\"code\":\"A\",\"value\":false,\"description\":\"neg only\"},{\"code\":\"B\",\"value\":true,\"description\":\"Yes\"}]}]}\n\nRequested field: \"n\""
+   ]
+  }
+ },
+ {
+  "note": "26 options",
+  "ensure_ascii": false,
+  "state": "x",
+  "questions": {
+   "c": {
+    "type": "choice",
+    "instructions": "many",
+    "criteria": {
+     "opt0": null,
+     "opt1": null,
+     "opt2": null,
+     "opt3": null,
+     "opt4": null,
+     "opt5": null,
+     "opt6": null,
+     "opt7": null,
+     "opt8": null,
+     "opt9": null,
+     "opt10": null,
+     "opt11": null,
+     "opt12": null,
+     "opt13": null,
+     "opt14": null,
+     "opt15": null,
+     "opt16": null,
+     "opt17": null,
+     "opt18": null,
+     "opt19": null,
+     "opt20": null,
+     "opt21": null,
+     "opt22": null,
+     "opt23": null,
+     "opt24": null,
+     "opt25": null
+    }
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"x\",\"schema\":[{\"name\":\"c\",\"description\":\"many\",\"choices\":[{\"code\":\"A\",\"value\":\"opt0\",\"description\":\"opt0\"},{\"code\":\"B\",\"value\":\"opt1\",\"description\":\"opt1\"},{\"code\":\"C\",\"value\":\"opt2\",\"description\":\"opt2\"},{\"code\":\"D\",\"value\":\"opt3\",\"description\":\"opt3\"},{\"code\":\"E\",\"value\":\"opt4\",\"description\":\"opt4\"},{\"code\":\"F\",\"value\":\"opt5\",\"description\":\"opt5\"},{\"code\":\"G\",\"value\":\"opt6\",\"description\":\"opt6\"},{\"code\":\"H\",\"value\":\"opt7\",\"description\":\"opt7\"},{\"code\":\"I\",\"value\":\"opt8\",\"description\":\"opt8\"},{\"code\":\"J\",\"value\":\"opt9\",\"description\":\"opt9\"},{\"code\":\"K\",\"value\":\"opt10\",\"description\":\"opt10\"},{\"code\":\"L\",\"value\":\"opt11\",\"description\":\"opt11\"},{\"code\":\"M\",\"value\":\"opt12\",\"description\":\"opt12\"},{\"code\":\"N\",\"value\":\"opt13\",\"description\":\"opt13\"},{\"code\":\"O\",\"value\":\"opt14\",\"description\":\"opt14\"},{\"code\":\"P\",\"value\":\"opt15\",\"description\":\"opt15\"},{\"code\":\"Q\",\"value\":\"opt16\",\"description\":\"opt16\"},{\"code\":\"R\",\"value\":\"opt17\",\"description\":\"opt17\"},{\"code\":\"S\",\"value\":\"opt18\",\"description\":\"opt18\"},{\"code\":\"T\",\"value\":\"opt19\",\"description\":\"opt19\"},{\"code\":\"U\",\"value\":\"opt20\",\"description\":\"opt20\"},{\"code\":\"V\",\"value\":\"opt21\",\"description\":\"opt21\"},{\"code\":\"W\",\"value\":\"opt22\",\"description\":\"opt22\"},{\"code\":\"X\",\"value\":\"opt23\",\"description\":\"opt23\"},{\"code\":\"Y\",\"value\":\"opt24\",\"description\":\"opt24\"},{\"code\":\"Z\",\"value\":\"opt25\",\"description\":\"opt25\"}]}]}\n\nRequested field: \"c\""
+   ]
+  }
+ },
+ {
+  "note": "27 options -> error",
+  "ensure_ascii": false,
+  "state": "x",
+  "questions": {
+   "c": {
+    "type": "choice",
+    "instructions": "too many",
+    "criteria": {
+     "opt0": null,
+     "opt1": null,
+     "opt2": null,
+     "opt3": null,
+     "opt4": null,
+     "opt5": null,
+     "opt6": null,
+     "opt7": null,
+     "opt8": null,
+     "opt9": null,
+     "opt10": null,
+     "opt11": null,
+     "opt12": null,
+     "opt13": null,
+     "opt14": null,
+     "opt15": null,
+     "opt16": null,
+     "opt17": null,
+     "opt18": null,
+     "opt19": null,
+     "opt20": null,
+     "opt21": null,
+     "opt22": null,
+     "opt23": null,
+     "opt24": null,
+     "opt25": null,
+     "opt26": null
+    }
+   }
+  },
+  "go": {
+   "error": "question \"c\": criteria must contain 2–26 candidates"
+  }
+ },
+ {
+  "note": "noul null -> error",
+  "ensure_ascii": false,
+  "state": "x",
+  "questions": {
+   "n": {
+    "type": "noul",
+    "instructions": "null desc",
+    "criteria": {
+     "true": null
+    }
+   }
+  },
+  "go": {
+   "error": "question \"n\": noul descriptions must be strings"
+  }
+ },
+ {
+  "note": "blank state -> error",
+  "ensure_ascii": false,
+  "state": "   ",
+  "questions": {
+   "n": {
+    "type": "noul",
+    "instructions": "x"
+   }
+  },
+  "go": {
+   "error": "state must not be empty"
+  }
+ },
+ {
+  "note": "key order kept",
+  "ensure_ascii": false,
+  "state": "state",
+  "questions": {
+   "a": {
+    "type": "choice",
+    "instructions": "first",
+    "criteria": {
+     "z": null,
+     "a": null,
+     "m": "middle"
+    }
+   },
+   "b": {
+    "type": "choice",
+    "instructions": "second",
+    "criteria": {
+     "yes": null,
+     "no": null
+    }
+   }
+  },
+  "go": {
+   "contents": [
+    "{\"context\":\"state\",\"schema\":[{\"name\":\"a\",\"description\":\"first\",\"choices\":[{\"code\":\"A\",\"value\":\"z\",\"description\":\"z\"},{\"code\":\"B\",\"value\":\"a\",\"description\":\"a\"},{\"code\":\"C\",\"value\":\"m\",\"description\":\"middle\"}]},{\"name\":\"b\",\"description\":\"second\",\"choices\":[{\"code\":\"A\",\"value\":\"yes\",\"description\":\"yes\"},{\"code\":\"B\",\"value\":\"no\",\"description\":\"no\"}]}]}\n\nRequested field: \"a\"",
+    "{\"context\":\"state\",\"schema\":[{\"name\":\"a\",\"description\":\"first\",\"choices\":[{\"code\":\"A\",\"value\":\"z\",\"description\":\"z\"},{\"code\":\"B\",\"value\":\"a\",\"description\":\"a\"},{\"code\":\"C\",\"value\":\"m\",\"description\":\"middle\"}]},{\"name\":\"b\",\"description\":\"second\",\"choices\":[{\"code\":\"A\",\"value\":\"yes\",\"description\":\"yes\"},{\"code\":\"B\",\"value\":\"no\",\"description\":\"no\"}]}]}\n\nRequested field: \"b\""
+   ]
+  }
+ }
+]
